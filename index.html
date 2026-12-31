@@ -1,0 +1,107 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Darts-Tippspiel bis Finale</title><style>:root{color-scheme:light;--bg:#eef2ee;--card:#fff;--ink:#14261c;--mute:#526359;--green:#0b6b43;--on:#fff;--red:#b3261e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1a14;--card:#18271e;--ink:#eaf3ed;--mute:#a3b6aa;--green:#4cc38a;--on:#08140e;--red:#ff8a80}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}main{max-width:32rem;margin:auto;padding:1rem}h1{font-size:1.8rem;margin:.3rem 0;border-bottom:6px double var(--red)}h2{font-size:1.2rem;margin:1.6rem 0 .4rem}.m{background:var(--card);border-radius:8px;padding:.8rem;margin:.7rem 0;border-left:6px solid var(--green)}.m.off{opacity:.65;border-left-color:var(--mute)}small{color:var(--mute)}.r{flex-wrap:wrap;display:flex;justify-content:space-between;align-items:center;margin-top:.4rem;gap:.5rem;font-weight:600}select,input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--mute);border-radius:6px;padding:.4rem}input[type=text]{width:100%}button{font:inherit;font-weight:700;width:100%;padding:.8rem;margin-top:.6rem;border:0;border-radius:8px;background:var(--green);color:var(--on);cursor:pointer}button.sec{background:transparent;color:var(--mute);border:1px solid var(--mute);font-weight:600;padding:.5rem}table{width:100%;border-collapse:collapse;margin:.6rem 0}td{padding:.4rem;border-bottom:1px solid var(--mute)}</style></head><body><main><h1>Darts-Tippspiel</h1><p>Viertelfinale bis Finale, 1. bis 3. Januar 2027.<br>Exaktes Ergebnis: 3 Punkte. Richtiger Sieger: 1 Punkt.<br>Halbfinale &amp; Finale werden freigeschaltet, sobald die Paarungen feststehen. Tippen bis 1 Stunde vor Spielbeginn.</p><h2>Deine Tipps</h2><input type="text" id="playerName" placeholder="Dein Name (Pflichtfeld zum Speichern)" aria-label="Dein Name"><div class="m"><b>Weltmeistertipp</b><br><small>bis 31.12.2026, 24:00 Uhr, 2 Punkte</small><div class="r" id="wmBox"></div></div><div id="gamesBox"></div><p id="statusMsg" role="status"><small>Trage deinen Namen ein – deine Tipps werden automatisch live gespeichert.</small></p><h2>Live-Rangliste</h2><table id="rankTable"></table><h2>Ergebnisse &amp; Paarungen</h2><p><small>Hier eingetragene Ergebnisse gelten sofort für alle und schalten Halbfinale &amp; Finale frei.</small></p><div id="resBox"></div><div class="r" id="wmResBox"><span>Weltmeister</span></div><button type="button" id="resetBtn" class="sec">Meine lokalen Eingaben zurücksetzen</button></main><script>
+window.onload=function(){
+var DB_URL="https://darts-wm-2027-tipp-default-rtdb.europe-west1.firebasedatabase.app";
+var G=[["13:45","Soutar A.","Joyce R."],["15:15","Anderson G.","Smith R."],["20:15","Humphries L.","Gilding A."],["21:45","Littler L.","Cross R."]];
+var ALL=["Littler L.","Cross R.","Humphries L.","Gilding A.","Anderson G.","Smith R.","Soutar A.","Joyce R."];
+function el(id){return document.getElementById(id)}
+var S={name:"",t:new Array(8),r:new Array(8)};
+var ALL_PLAYERS={};
+try{var d=JSON.parse(localStorage.getItem("darts_tipp_2027"));if(d){S.name=d.name||"";if(d.t)S.t=d.t}}catch(e){}
+function saveLocal(){try{localStorage.setItem("darts_tipp_2027",JSON.stringify({name:S.name,t:S.t}))}catch(e){}}
+function cleanKey(n){return n.trim().replace(/[.#$\[\]\/:]/g,"_")}
+
+async function syncPush(){
+  var n=(S.name||"").trim();
+  if(!n){el("statusMsg").innerHTML="<small>Bitte zuerst deinen Namen eintragen, damit gespeichert wird.</small>";return}
+  el("statusMsg").innerHTML="<small>Speichere live...</small>";
+  try{
+    await fetch(DB_URL+"/players/"+encodeURIComponent(cleanKey(n))+".json",{method:"PUT",body:JSON.stringify({name:n,t:S.t})});
+    el("statusMsg").innerHTML="<small>✓ Live gespeichert für <b>"+n+"</b></small>";
+    syncPull();
+  }catch(e){el("statusMsg").innerHTML="<small>Fehler beim Senden – bitte Internet prüfen.</small>"}
+}
+
+async function pushResults(){
+  try{await fetch(DB_URL+"/results.json",{method:"PUT",body:JSON.stringify(S.r)});syncPull()}catch(e){}
+}
+
+async function syncPull(){
+  try{
+    var res=await fetch(DB_URL+"/.json");
+    var data=await res.json();
+    if(data){
+      if(data.results)S.r=data.results;
+      ALL_PLAYERS=data.players||{};
+      var n=(S.name||"").trim();
+      if(n&&ALL_PLAYERS[cleanKey(n)]&&ALL_PLAYERS[cleanKey(n)].t){
+        S.t=ALL_PLAYERS[cleanKey(n)].t;
+        saveLocal();
+      }
+      render();
+    }
+  }catch(e){}
+}
+
+function win(i){var r=S.r[i];if(!r||r==="–"||r.indexOf(":")===-1)return null;var p=r.split(":"),a=+p[0],b=+p[1],m=info(i);if(!m.p1||!m.p2||isNaN(a)||isNaN(b)||a===b)return null;return a>b?m.p1:m.p2}
+function info(i){
+  if(i<4)return{day:"Fr., 1.",time:G[i][0],title:"Viertelfinale",p1:G[i][1],p2:G[i][2],sets:5,iso:"2027-01-01T"+G[i][0]+":00+01:00"};
+  if(i===4)return{day:"Sa., 2.",time:"20:45",title:"Halbfinale 1 (Best of 11)",p1:win(3),p2:win(2),sets:6,iso:"2027-01-02T20:45:00+01:00",wait:"Wartet auf VF 3 & VF 4"};
+  if(i===5)return{day:"Sa., 2.",time:"22:45",title:"Halbfinale 2 (Best of 11)",p1:win(1),p2:win(0),sets:6,iso:"2027-01-02T22:45:00+01:00",wait:"Wartet auf VF 1 & VF 2"};
+  return{day:"So., 3.",time:"21:15",title:"Finale (Best of 13)",p1:win(4),p2:win(5),sets:7,iso:"2027-01-03T21:15:00+01:00",wait:"Wartet auf Halbfinale 1 & 2"};
+}
+function scores(s){var a=["–"];for(var n=0;n<s;n++)a.push(s+":"+n);for(var k=0;k<s;k++)a.push(k+":"+s);return a}
+function late(i){return Date.now()>=(i===7?Date.parse("2027-01-01T00:00:00+01:00"):Date.parse(info(i).iso)-3600000)}
+
+function render(){
+  var gh="",rh="";
+  for(var i=0;i<7;i++){
+    var m=info(i),ok=Boolean(m.p1&&m.p2),lk=late(i)||!ok,pair=ok?(m.p1+" – "+m.p2):m.wait,sc=scores(m.sets),to="",ro="";
+    for(var j=0;j<sc.length;j++){var o=sc[j];to+='<option value="'+o+'"'+(S.t[i]===o?" selected":"")+'>'+o+'</option>';ro+='<option value="'+o+'"'+(S.r[i]===o?" selected":"")+'>'+o+'</option>'}
+    gh+='<div class="m'+(ok?"":" off")+'"><small>'+m.day+' Januar 2027, '+m.time+' Uhr · '+m.title+'</small><div class="r"><span>'+pair+'</span><select data-k="t" data-i="'+i+'"'+(lk?" disabled":"")+'>'+to+'</select></div></div>';
+    rh+='<div class="r"><span>'+(ok?pair:(m.title.split(" ")[0]+" "+(i>3?i-3:i+1)))+'</span><select data-k="r" data-i="'+i+'"'+(ok?"":" disabled")+'>'+ro+'</select></div>';
+  }
+  el("gamesBox").innerHTML=gh;el("resBox").innerHTML=rh+"<p></p>";
+  function wmSel(k){var l=["–"].concat(ALL),h='<select data-k="'+k+'" data-i="7"'+(k==="t"&&late(7)?" disabled":"")+'>';for(var x=0;x<l.length;x++)h+='<option value="'+l[x]+'"'+(S[k][7]===l[x]?" selected":"")+'>'+l[x]+'</option>';return h+'</select>'}
+  el("wmBox").innerHTML=wmSel("t");el("wmResBox").innerHTML='<span>Weltmeister</span>'+wmSel("r");rank();
+}
+
+function side(v){if(!v||v.indexOf(":")===-1)return null;var p=v.split(":"),a=+p[0],b=+p[1];return a>b?1:b>a?2:null}
+function pts(t){if(!t)return 0;var s=0;for(var i=0;i<8;i++){var r=S.r[i],x=t[i];if(!r||r==="–"||!x||x==="–"||x.charAt(0)==="-")continue;if(i===7){if(x===r)s+=2}else if(x===r)s+=3;else if(side(x)!==null&&side(x)===side(r))s+=1}return s}
+
+function rank(){
+  var rows=[];
+  for(var k in ALL_PLAYERS){
+    if(Object.prototype.hasOwnProperty.call(ALL_PLAYERS,k)){
+      var p=ALL_PLAYERS[k];
+      if(p&&p.name)rows.push([p.name,pts(p.t)]);
+    }
+  }
+  rows.sort(function(a,b){return b[1]-a[1]});
+  var tb=el("rankTable");tb.innerHTML="";
+  if(!rows.length){var tr=tb.insertRow();tr.insertCell().innerHTML="<small>Noch keine Tipps gespeichert.</small>";return}
+  for(var r=0;r<rows.length;r++){var rk=1;for(var c=0;c<rows.length;c++)if(rows[c][1]>rows[r][1])rk++;var tr=tb.insertRow();tr.insertCell().textContent=rk+".";tr.insertCell().textContent=rows[r][0];tr.insertCell().textContent=rows[r][1]+" P."}
+}
+
+el("playerName").value=S.name;
+var nameTimer=null;
+document.addEventListener("input",function(e){
+  if(e.target&&e.target.id==="playerName"){
+    S.name=e.target.value;saveLocal();
+    clearTimeout(nameTimer);nameTimer=setTimeout(syncPush,600);
+  }
+});
+document.addEventListener("change",function(e){
+  var t=e.target;
+  if(t&&t.dataset&&t.dataset.k){
+    S[t.dataset.k][+t.dataset.i]=t.value;
+    if(t.dataset.k==="t"){saveLocal();render();syncPush()}
+    else{render();pushResults()}
+  }
+});
+el("resetBtn").onclick=function(){if(confirm("Lokalen Namen auf diesem Gerät zurücksetzen?")){localStorage.removeItem("darts_tipp_2027");S.name="";el("playerName").value="";render()}};
+
+render();
+syncPull();
+setInterval(syncPull,5000);
+};
+</script></body></html>
